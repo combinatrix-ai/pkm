@@ -1,0 +1,6 @@
+#+title: Log
+#+filetags: :work/events:
+
+* 発表メモ :野鳥観察会:
+pkm reads org and does not rewrite it, so this [[野鳥観察会]] is reported
+rather than demoted.

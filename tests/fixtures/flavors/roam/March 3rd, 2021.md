@@ -1,0 +1,9 @@
+- [[Morning Pages]]
+    - [[[[Sketches]]]]
+        - a sketch of a bridge
+            - a nested child
+    - [[Reading Queue]]
+        - {{[[query]]: {and: [[TODO]] [[Reading Queue]]}}}
+- {{[[TODO]]}} changelog を update する #research [[July 15th, 2021]]
+- {{[[DONE]]}} コードを update する #research
+- {{[[r/moved]]}}[*](((Qx7rTb2mN)))

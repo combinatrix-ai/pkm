@@ -1,0 +1,2007 @@
+# The pkm command-line contract, as data. See README.md.
+#
+# These describe what a caller can rely on. They are deliberately independent
+# of how any one implementation is arranged, so a port can be checked against
+# them rather than hoped about.
+
+# ---------------------------------------------------------------- Obsidian --
+
+- name: obsidian / links resolve, code and comments do not
+  vault: obsidian
+  args: [broken-links, --format, json]
+  # Recipe.md holds [[Not A Link]] in a fence, [[Also Not A Link]] in a
+  # %%comment%% and [[Nor This]] in an inline span. None is a reference.
+  expect:
+    json: []
+
+- name: obsidian / an alias resolves to the note declaring it
+  vault: obsidian
+  args: [backlinks, Notes/Lit Review.md, --format, json]
+  # Recipe.md links by name, by heading, as an embed, and by the alias
+  # 文献レビュー. All four land on the same note.
+  expect:
+    json_at: {"0.source": "Projects/Recipe.md"}
+
+- name: obsidian / a link-valued property reaches the graph
+  vault: obsidian
+  args: [query, --where, inlinks>0, --format, paths]
+  sorted: true
+  expect:
+    lines: ["Notes/Lit Review.md", "Projects/Recipe.md"]
+
+- name: obsidian / tags include nested and non-ASCII, and exclude code
+  vault: obsidian
+  args: [tags, --format, json]
+  expect:
+    stdout_contains: ["project/active", "日本語タグ", "research"]
+    stdout_excludes: ["notatag"]
+
+- name: obsidian / the full emoji task set is read
+  vault: obsidian
+  args: [tasks, --all, --format, json]
+  # Four in Recipe.md plus one in the daily note.
+  expect:
+    json_length: 5
+    stdout_contains:
+      - '"due_date": "2026-08-01"'
+      - '"done_date": "2026-07-20"'
+      - '"scheduled_date": "2026-08-05"'
+      - '"start_date": "2026-08-02"'
+      - '"priority": "high"'
+
+- name: obsidian / overdue filters on the due date
+  vault: obsidian
+  args: [tasks, --due-to, "2026-08-01", --format, json]
+  # The daily note's task is due earlier, so it is inside the range too.
+  expect:
+    json_length: 2
+    stdout_contains: ['"due_date": "2026-08-01"', '"due_date": "2026-07-29"']
+
+- name: obsidian / start date has its own exact filter
+  vault: obsidian
+  args: [tasks, --start-on, "2026-08-02", --format, json]
+  expect:
+    json_length: 1
+    stdout_contains: ['"start_date": "2026-08-02"']
+
+- name: obsidian / scheduled date has its own exact filter
+  vault: obsidian
+  args: [tasks, --scheduled-on, "2026-08-05", --format, json]
+  expect:
+    json_length: 1
+    stdout_contains: ['"scheduled_date": "2026-08-05"']
+
+- name: obsidian / an unparseable date is rejected, not ignored
+  vault: obsidian
+  args: [tasks, --due-from, today]
+  expect:
+    exit: 2
+    stderr_contains: ["--due-from", "YYYY-MM-DD"]
+
+- name: obsidian / context aggregates one note
+  vault: obsidian
+  args: [context, Notes/Lit Review.md, --format, json]
+  expect:
+    json_at:
+      path: "Notes/Lit Review.md"
+      title: "Lit Review"
+
+- name: obsidian / focused context defaults to three lines and a document map
+  vault: obsidian
+  args: [context, Notes/Lit Review.md, --line, "9", --format, json]
+  expect:
+    json_at:
+      kind: note
+      "document.outline_depth": 1
+      "document.current_branch_index": 0
+      "document.entries.0.index": 0
+      "document.entries.0.title": Method
+      "document.entries.0.current": true
+      "focus.line": 9
+      "focus.heading_path.0": Lit Review
+      "focus.heading_path.1": Method
+      "excerpt.start_line": 6
+      "excerpt.end_line": 11
+
+- name: obsidian / focused context can omit content but keeps metadata
+  vault: obsidian
+  args: [context, Notes/Lit Review.md, --line, "9", --no-content, --format, json]
+  expect:
+    stdout_excludes: ['"content"']
+    stdout_contains: ['"enclosing_section"', '"start_line": 6']
+
+- name: obsidian / focused context rejects an invalid physical line
+  vault: obsidian
+  args: [context, Notes/Lit Review.md, --line, "99"]
+  expect:
+    exit: 1
+    stderr_contains: ["Invalid --line 99", "between 1 and 11"]
+
+- name: obsidian / section and explicit windows are unambiguous
+  vault: obsidian
+  args: [context, Notes/Lit Review.md, --line, "9", --section, -A, "1"]
+  expect:
+    exit: 1
+    stderr_contains: ["cannot be combined"]
+
+- name: obsidian / references keep their position and are never resolved
+  vault: obsidian
+  args: [refs, Projects/Recipe.md, --format, json]
+  # Recipe.md holds three real references, plus one in an inline span, one in
+  # a %%comment%%, one in a fence, a bare URI, an autolink, and five
+  # destinations that are not the grammar.
+  expect:
+    json_length: 3
+    json_at:
+      "0.path": "Projects/Recipe.md"
+      "0.uri": "pkm://personal/address.billing"
+      "0.provider": "personal"
+      "0.locator": "address.billing"
+      "0.label": "請求書送付先の住所"
+      "0.line": 29
+      "0.column": 17
+    stdout_excludes:
+      - "not-inline"
+      - "not-comment"
+      - "not-fenced"
+      - "not-bare"
+      - "not-autolink"
+      - "Personal/upper"
+      - "a//b"
+      - "../etc"
+      - "a%2Fb"
+      - "has space"
+
+- name: obsidian / references filter by provider
+  vault: obsidian
+  args: [refs, --provider, work, --format, json]
+  expect:
+    json_length: 2
+    json_at:
+      "0.uri": "pkm://work/tokens/ci.deploy"
+      "1.uri": "pkm://work/db/prod"
+
+- name: obsidian / reference paths are unique and pipeable
+  vault: obsidian
+  args: [refs, --format, paths]
+  expect:
+    lines: ["Projects/Recipe.md"]
+
+- name: obsidian / an unusable provider name is a usage error
+  vault: obsidian
+  args: [refs, --provider, "Work"]
+  expect:
+    exit: 2
+    stderr_contains: ["Invalid provider name"]
+
+- name: obsidian / a reference is external and stays out of the link graph
+  vault: obsidian
+  args: [links, Projects/Recipe.md, --format, json]
+  # pkm:// is a scheme, so the graph treats it the way it treats https:
+  # -- as somewhere else. broken-links agrees, and says nothing about them.
+  expect:
+    stdout_excludes: ["pkm://"]
+
+- name: obsidian / context reports the references in one note
+  vault: obsidian
+  args: [context, Projects/Recipe.md, --format, json]
+  expect:
+    json_at:
+      "references.0.uri": "pkm://personal/address.billing"
+      "references.0.provider": "personal"
+      "references.0.locator": "address.billing"
+      "references.0.line": 29
+      "references.0.column": 17
+
+- name: obsidian / frontmatter reads a property
+  vault: obsidian
+  args: [frontmatter, get, Projects/Recipe.md, status]
+  expect:
+    stdout_contains: ["open"]
+
+- name: obsidian / pkm's own config is not a note
+  vault: obsidian
+  args: [query, --format, paths]
+  expect:
+    stdout_excludes: ["pkm.yaml"]
+
+- name: obsidian / rename rewrites every inbound link
+  vault: obsidian
+  args: [rename, "Lit Review", "Reading Notes"]
+  expect:
+    file:
+      "Projects/Recipe.md":
+        contains: ["Reading Notes"]
+        excludes: ["[[Notes/Lit Review]]"]
+
+- name: obsidian / dry run changes nothing
+  vault: obsidian
+  args: [rename, "Lit Review", "Reading Notes", --dry-run]
+  expect:
+    stdout_contains: ["DRY RUN"]
+    file:
+      "Projects/Recipe.md":
+        contains: ["[[Notes/Lit Review]]"]
+
+# -------------------------------------------------------- Plain markdown --
+
+- name: markdown-plain / markdown links resolve without any wikilinks
+  vault: markdown-plain
+  args: [links, README.md, --format, json]
+  # guide is linked twice, once plain and once with an #anchor.
+  expect:
+    json_length: 3
+    stdout_contains: ["docs/guide", "docs/my guide"]
+
+- name: markdown-plain / images and external URLs are not links
+  vault: markdown-plain
+  args: [links, README.md, --format, json]
+  expect:
+    stdout_excludes: ["logo.png", "example.com"]
+
+- name: markdown-plain / percent-encoded targets resolve
+  vault: markdown-plain
+  args: [backlinks, docs/my guide.md, --format, json]
+  expect:
+    json_at: {"0.source": "README.md"}
+
+- name: markdown-plain / rename preserves link text and anchors
+  vault: markdown-plain
+  args: [rename, guide, handbook]
+  expect:
+    file:
+      "README.md":
+        contains: ["[guide](docs/handbook.md)", "[anchored](docs/handbook.md#setup)"]
+        excludes: ["docs/guide.md"]
+
+# ------------------------------------------------------------------ Foam --
+
+- name: foam / both link syntaxes coexist
+  vault: foam
+  args: [links, index.md, --format, json]
+  expect:
+    json_length: 2
+    stdout_contains: ["concepts/graph"]
+
+- name: foam / the graph has no broken targets
+  vault: foam
+  args: [broken-links, --format, json]
+  expect:
+    json: []
+
+# --------------------------------------------------------------- Dendron --
+
+- name: dendron / dot-hierarchy names are not extensions
+  vault: dendron
+  args: [links, proj.pkm.md, --format, json]
+  expect:
+    json_length: 3
+    stdout_contains: ["proj.pkm.design"]
+
+- name: dendron / nothing is broken
+  vault: dendron
+  args: [broken-links, --format, json]
+  expect:
+    json: []
+
+# ---------------------------------------------------------- Zettelkasten --
+
+- name: zettelkasten / id-prefixed filenames link both ways
+  vault: zettelkasten
+  args: [query, --where, inlinks>0, --format, paths]
+  sorted: true
+  expect:
+    lines:
+      - "202607281530 block model.md"
+      - "202607281545 file as unit.md"
+
+# -------------------------------------------------------------- Dataview --
+
+- name: dataview / inline fields are readable
+  vault: dataview
+  args: [context, Diary/2018-02-14.md, --format, json]
+  expect:
+    json_at:
+      inline_fields.pages: "180"
+      inline_fields.genre: "小説"
+
+- name: dataview / an inline field is queryable
+  vault: dataview
+  args: [query, --where, "pages=180", --format, paths]
+  expect:
+    lines: ["Diary/2018-02-14.md"]
+
+- name: dataview / a wikilink in a field value is a real link
+  vault: dataview
+  args: [backlinks, Areas/Library/本棚.md, --format, json]
+  expect:
+    json_at: {"0.source": "Diary/2018-02-14.md"}
+
+- name: dataview / fields lists what the vault declares
+  vault: dataview
+  args: [fields, --format, json]
+  expect:
+    stdout_contains: ["pages", "genre", "computed"]
+
+# ---------------------------------------------------------------- Logseq --
+
+- name: logseq / page references resolve
+  vault: logseq
+  args: [broken-links, --format, json]
+  expect:
+    json: []
+
+- name: logseq / bare keywords are tasks under flavor logseq
+  vault: logseq
+  args: [tasks, --all, --format, json]
+  expect:
+    json_length: 4
+    stdout_contains: ["ship v0.1.0", "write fixtures", "think about org-mode", "follow up"]
+
+- name: logseq / SCHEDULED becomes a date the filters understand
+  vault: logseq
+  args: [tasks, --format, json]
+  expect:
+    stdout_contains: ["2026-08-01"]
+
+- name: logseq / page properties are read as inline fields
+  vault: logseq
+  args: [context, pages/pkm.md, --format, json]
+  expect:
+    json_at:
+      inline_fields.title: "pkm"
+
+- name: logseq / block references are not link targets
+  vault: logseq
+  args: [links, pages/pkm.md, --format, json]
+  expect:
+    stdout_excludes: ["663f0a11"]
+
+# ------------------------------------------------------------------ Roam --
+
+- name: roam / macros do not become links
+  vault: roam
+  args: [links, "March 3rd, 2021.md", --format, json]
+  expect:
+    stdout_excludes: ["query", "TODO"]
+
+- name: roam / doubled brackets resolve to the inner name
+  vault: roam
+  args: [links, "March 3rd, 2021.md", --format, json]
+  expect:
+    stdout_contains: ["Sketches"]
+
+- name: roam / TODO macros are tasks with no configuration
+  vault: roam
+  args: [tasks, --all, --format, json]
+  expect:
+    json_length: 2
+    stdout_contains: ["changelog"]
+
+- name: roam / block references are not link targets
+  vault: roam
+  args: [links, "March 3rd, 2021.md", --format, json]
+  expect:
+    stdout_excludes: ["Qx7rTb2mN"]
+
+# --------------------------------------------------------------- org-mode --
+
+- name: orgmode / org files are scanned
+  vault: orgmode
+  args: [query, --format, paths]
+  sorted: true
+  expect:
+    lines: ["lit-review.org", "recipe.org"]
+
+- name: orgmode / file and heading links resolve
+  vault: orgmode
+  args: [broken-links, --format, json]
+  expect:
+    json: []
+
+- name: orgmode / TODO states become tasks
+  vault: orgmode
+  args: [tasks, --all, --format, json]
+  expect:
+    json_length: 2
+    stdout_contains: ["draft intro", "outline"]
+
+- name: orgmode / planning timestamps map onto the date filters
+  vault: orgmode
+  args: [tasks, --format, json]
+  expect:
+    stdout_contains: ["2026-08-01"]
+
+- name: orgmode / filetags and heading tags are read
+  vault: orgmode
+  args: [tags, --format, json]
+  expect:
+    stdout_contains: ["research", "project"]
+
+# ---------------------------------------- Checkboxes that are not tasks --
+# `tasks` counts every checkbox by default, unlike every other scanner here.
+# Masking can only ever hide a task, and a task list is acted on, so a visible
+# example costs less than a missing entry. `--prose-only` is how a vault that
+# documents its own conventions opts out.
+
+- name: prose / every checkbox counts by default
+  vault: prose
+  args: [tasks, --format, json]
+  expect:
+    json_length: 5
+
+- name: prose / --prose-only drops the fenced and commented ones
+  vault: prose
+  args: [tasks, --prose-only, --format, json]
+  expect:
+    json_length: 3
+
+- name: prose / --prose-only keeps a task that merely contains inline code
+  vault: prose
+  args: [tasks, --prose-only, --format, json]
+  # Masking blanks characters in place, so the marker of a real task survives
+  # even when its text holds a `- [ ] marker` span. Dropping it would be the
+  # false negative this flag exists to avoid elsewhere.
+  expect:
+    stdout_contains: ["marker` helper honest"]
+
+- name: prose / --prose-only leaves the fenced example out
+  vault: prose
+  args: [tasks, --prose-only, --format, json]
+  expect:
+    stdout_excludes: ["example inside a code fence", "task inside a comment"]
+
+# ------------------------------------------------- Cross-cutting behaviour --
+
+- name: query subsumes orphans
+  vault: obsidian
+  args: [query, --where, inlinks=0, --format, paths]
+  sorted: true
+  expect:
+    lines: ["Daily/2026-07-28.md"]
+
+- name: query subsumes broken-links
+  vault: roam
+  args: [query, --where, broken>0, --format, paths]
+  expect:
+    lines: ["March 3rd, 2021.md"]
+
+- name: query combines a declared field with a computed one
+  vault: obsidian
+  args: [query, --where, status=open, --field, inlinks, --format, json]
+  expect:
+    json_at:
+      "0.path": "Projects/Recipe.md"
+      "0.inlinks": 1
+
+- name: query ties break on path, not on scan order
+  vault: zettelkasten
+  # Both notes have one inbound link. The order must not depend on file
+  # modification time, or the same query answers differently on two clones.
+  args: [query, --where, inlinks=1, --sort, inlinks:desc, --format, paths]
+  expect:
+    lines:
+      - "202607281530 block model.md"
+      - "202607281545 file as unit.md"
+
+- name: query rejects a malformed filter
+  vault: obsidian
+  args: [query, --where, "!a=b"]
+  expect:
+    exit: 2
+
+- name: lint reports the checks it ran
+  vault: obsidian
+  args: [lint, --format, json]
+  expect:
+    exit: 1
+    json_at:
+      summary.broken_links: 0
+
+# ------------------------------------------------------ Write commands --
+
+- name: frontmatter set writes a value and leaves the body alone
+  vault: obsidian
+  args: [frontmatter, set, Projects/Recipe.md, status, done]
+  expect:
+    file:
+      "Projects/Recipe.md":
+        contains: ["status: done", "# Recipe", "draft intro"]
+        excludes: ["status: open"]
+
+- name: frontmatter delete removes a key
+  vault: obsidian
+  args: [frontmatter, delete, Projects/Recipe.md, status]
+  expect:
+    file:
+      "Projects/Recipe.md":
+        contains: ["# Recipe"]
+        excludes: ["status:"]
+
+- name: tasks done marks a task and stamps the date
+  vault: obsidian
+  args: [tasks, done, "methods section"]
+  expect:
+    stdout_contains: ["methods section", "Projects/Recipe.md"]
+    file:
+      "Projects/Recipe.md":
+        contains: ["- [x] methods section ✅"]
+        excludes: ["- [/] methods section"]
+
+- name: tasks done puts a recurring task's next occurrence above it
+  vault: recurring
+  # The created date becomes today; only the due date is fixed.
+  args: [tasks, done, "Renew library card ➕ 2025-03-04 🔁 every 1 month 📅 2025-03-25"]
+  expect:
+    stdout_contains: ["next: Renew library card", "📅 2025-04-25", "Recurring.md:3", "Recurring.md:4"]
+    file:
+      "Recurring.md":
+        contains:
+          - "🔁 every 1 month 📅 2025-04-25\n- [x] Renew library card ➕ 2025-03-04 🔁 every 1 month 📅 2025-03-25 ✅"
+        excludes: ["📅 2025-04-25 ✅", "➕ 2025-03-04 🔁 every 1 month 📅 2025-04-25"]
+
+- name: tasks done --no-recur completes a recurring task without a next one
+  vault: recurring
+  args: [tasks, done, "Renew library card ➕ 2025-03-04 🔁 every 1 month 📅 2025-03-25", --no-recur]
+  expect:
+    stdout_excludes: ["next:"]
+    file:
+      "Recurring.md":
+        contains: ["- [x] Renew library card"]
+        excludes: ["- [ ] Renew library card", "2019-11-20"]
+
+- name: tasks done on a non-recurring task adds no line
+  vault: recurring
+  args: [tasks, done, "Ship report 📅 2019-10-20"]
+  expect:
+    stdout_excludes: ["next:"]
+    file:
+      "Recurring.md":
+        contains: ["- [x] Ship report 📅 2019-10-20 ✅"]
+        excludes: ["- [ ] Ship report"]
+
+- name: a when-done task recurs from today and keeps its indentation
+  vault: recurring
+  args: [tasks, done, "Water plants 🔁 every 3 days when done 📅 2019-10-20"]
+  expect:
+    file:
+      "Recurring.md":
+        contains:
+          - "- [ ] Parent\n  - [ ] Water plants 🔁 every 3 days when done 📅 "
+          - "\n  - [x] Water plants 🔁 every 3 days when done 📅 2019-10-20 ✅"
+        excludes: ["📅 2019-10-23"]
+
+- name: cancelling a recurring task creates no next occurrence
+  vault: recurring
+  args: [tasks, cancel, "Renew library card ➕ 2025-03-04 🔁 every 1 month 📅 2025-03-25"]
+  expect:
+    file:
+      "Recurring.md":
+        contains: ["- [-] Renew library card"]
+        excludes: ["- [ ] Renew library card"]
+
+- name: tasks wip moves a task to in-progress
+  vault: obsidian
+  args: [tasks, wip, "draft intro", --partial]
+  expect:
+    file:
+      "Projects/Recipe.md":
+        contains: ["- [/] draft intro"]
+
+- name: tasks set uses a named status
+  vault: obsidian
+  args: [tasks, set, cancel, "methods section"]
+  expect:
+    file:
+      "Projects/Recipe.md":
+        contains: ["- [-] methods section"]
+
+- name: an ambiguous task is refused rather than guessed
+  vault: obsidian
+  # "e" appears in several tasks; rewriting the wrong one is worse than
+  # refusing, and --file narrows it.
+  args: [tasks, done, e, --partial]
+  expect:
+    exit: 1
+
+- name: tasks new appends a task with its markers
+  vault: obsidian
+  # --file rather than the default daily note, whose name is today's date.
+  args: [tasks, new, "write it down", --start, "2026-08-20", --scheduled, "2026-08-25", --due, "2019-09-01", --file, "Daily/2026-07-28.md"]
+  expect:
+    stdout_contains: ["write it down", "🛫 2026-08-20", "⏳ 2026-08-25", "📅 2019-09-01"]
+    file:
+      "Daily/2026-07-28.md":
+        contains: ["- [ ] write it down", "🛫 2026-08-20", "⏳ 2026-08-25", "📅 2019-09-01"]
+
+- name: move relocates a note and updates links
+  vault: obsidian
+  args: [move, "Lit Review", "Archive/"]
+  expect:
+    file:
+      "Projects/Recipe.md":
+        contains: ["Archive/Lit Review"]
+
+- name: daily prints a path
+  vault: obsidian
+  args: [daily, --path-only]
+  expect:
+    stdout_contains: ["Daily/"]
+
+# ------------------------------------------------------- A stray fence --
+# The `unclosed` fixture holds a note whose example forgot its closing ```.
+# CommonMark runs such a fence to the end of the document, which is right for
+# rendering and wrong here: pkm reports what is in a vault, and a typo in
+# one line must not retract every link, tag and heading written under it. Only
+# a closed block is masked.
+
+- name: unclosed / a link written after a stray fence is still a link
+  vault: unclosed
+  args: [links, Typo.md, --format, json]
+  expect:
+    json_at:
+      0.target: "A Real Link"
+
+- name: unclosed / a tag written after a stray fence is still a tag
+  vault: unclosed
+  args: [tags, Typo.md, --format, json]
+  expect:
+    json: ["realtag"]
+
+- name: unclosed / a heading written after a stray fence is still a heading
+  vault: unclosed
+  args: [context, Typo.md, --line, "10"]
+  expect:
+    stdout_contains: ["Still Prose"]
+
+- name: unclosed / a closed fence still masks what is inside it
+  vault: unclosed
+  args: [links, Closed.md, --format, json]
+  # Closed.md's own [[A Real Link]] sits in a closed fence and is not a link.
+  # The [[Missing Note]] under it is indented inside a list item, where a ```
+  # opens nothing, so it stays the ordinary broken link it looks like.
+  expect:
+    json_at:
+      0.target: "Missing Note"
+    json_length: 1
+
+- name: unclosed / the note linked after a stray fence is not an orphan
+  vault: unclosed
+  args: [orphans, --format, json]
+  # "A Real Link.md" is absent: masking away Typo.md's second half used to
+  # take its only inbound link with it and leave it looking unreferenced.
+  expect:
+    json: ["Closed.md", "Typo.md"]
+    sorted: true
+
+# ------------------------------------------------------- Before a config --
+# The `bare` fixture has no pkm.yaml, which is what every vault looks
+# like the moment before `pkm init`. Every other fixture ships a config,
+# so this state went unexercised -- and both implementations were wrong in it.
+
+- name: bare / init works where no config exists yet
+  vault: bare
+  args: [init]
+  expect:
+    stdout_contains: ["pkm.yaml"]
+    file:
+      "pkm.yaml":
+        # The generated config declares a template folder and excludes it in
+        # the same breath, because pkm hides no folder by name.
+        contains: ["vault_path", "exclude:", "Templates/"]
+
+- name: bare / init creates the daily template it configures
+  vault: bare
+  args: [init]
+  # `daily` fails rather than inventing a body for a missing template, so a
+  # config that names one is only usable if the file is there. tests/init.rs
+  # runs the sequence; this pins what init leaves on disk.
+  expect:
+    stdout_contains: ["Templates/daily.md"]
+    file:
+      "Templates/daily.md":
+        contains: ["{{title}}"]
+
+- name: bare / a vault command says how to fix it, and does not traceback
+  vault: bare
+  args: [links, Note.md]
+  expect:
+    exit: 1
+    stderr_contains: ["Run 'pkm init'"]
+    stderr_excludes: ["Traceback"]
+
+# ------------------------------------------------------ Driven by config --
+# The `configured` fixture is not a flavor either: it exists to exercise what
+# pkm.yaml can change -- an excluded subtree, and custom task
+# statuses. logs/ holds a note that links, tags and carries a task, so any
+# command that forgets the exclude shows it immediately.
+
+- name: configured / an excluded subtree is invisible to the link graph
+  vault: configured
+  args: [orphans, --format, json]
+  # Real.md is linked only from the excluded log, so it is an orphan now.
+  # Templates/ is not excluded by this fixture, and no folder name is special
+  # to pkm, so its template is an orphan like any other unlinked note.
+  expect:
+    json: ["Lonely.md", "Real.md", "Templates/daily.md"]
+
+- name: configured / --include-special is about hidden files, not folder names
+  vault: configured
+  args: [orphans, --include-special, --format, json]
+  expect:
+    json: ["Lonely.md", "Real.md", "Templates/daily.md"]
+
+- name: configured / lint counts an unexcluded template like any other note
+  vault: configured
+  args: [lint, --format, json]
+  # lint's orphan and frontmatter checks used to skip a folder called
+  # Templates/ by name. They no longer do, so its template is counted with
+  # Lonely.md and Real.md. `pkm init` writes `exclude: [Templates/]` for
+  # exactly this reason.
+  expect:
+    exit: 1
+    stdout_contains: ['"file": "Templates/daily.md"']
+    json_at:
+      summary.orphans: 3
+      summary.missing_frontmatter: 3
+
+- name: configured / an excluded note contributes no tags
+  vault: configured
+  args: [tags, --format, json]
+  expect:
+    stdout_excludes: ["logtag"]
+    stdout_contains: ["realtag"]
+
+- name: configured / an excluded note contributes no tasks
+  vault: configured
+  args: [tasks, --format, paths]
+  expect:
+    lines: ["Real.md"]
+
+- name: configured / an excluded note's dangling link is not a broken link
+  vault: configured
+  args: [broken-links, --format, json]
+  # logs/noise.md points at [[Nowhere]], which was never read.
+  expect:
+    json: []
+
+- name: configured / query does not reach into an excluded subtree
+  vault: configured
+  args: [query, --format, paths]
+  expect:
+    stdout_excludes: ["logs/"]
+
+- name: configured / a config-defined status is understood by --status
+  vault: configured
+  args: [tasks, --status, forward, --format, json]
+  expect:
+    json_length: 1
+    json_at: {"0.text": "a forwarded task", "0.status": "forward"}
+
+- name: configured / a closed custom status is hidden by default
+  vault: configured
+  args: [tasks, --format, json]
+  expect:
+    json_length: 1
+    json_at: {"0.text": "a real task"}
+
+- name: configured / breadcrumbs show the heading path above a task
+  vault: configured
+  args: [tasks, --breadcrumbs]
+  expect:
+    stdout_contains: ["Real > Section A:"]
+
+# ------------------------------------------- Intentionally unresolved links --
+
+- name: ignorelinks / a configured target is not reported as broken
+  vault: ignorelinks
+  args: [broken-links, --format, json]
+  # Journal.md writes each ignored target bare, with an anchor, with a display
+  # text, in lower case, as a markdown link and path-qualified. None is a
+  # finding. Other.md's three links only resemble them, and all three stay --
+  # each as one occurrence, with the position and the text as written.
+  expect:
+    json_length: 3
+    json_at:
+      "0.source": "Other.md"
+      "0.line": 10
+      "0.column": 3
+      "0.raw": "[[Reading Queue Archive]]"
+      "0.target": "Reading Queue Archive"
+      "0.reason": "missing-note"
+      "0.status": "unresolved"
+      "1.target": "Sub/Reading Queue"
+      "1.reason": "missing-path"
+      "2.target": "Missing Note"
+    stdout_excludes: ["Journal.md"]
+
+- name: ignorelinks / lint counts what broken-links reports
+  vault: ignorelinks
+  args: [lint, --check, broken-links, --format, json]
+  expect:
+    exit: 1
+    json_at:
+      summary.broken_links: 3
+    stdout_excludes: ["Journal.md"]
+
+- name: ignorelinks / the query field agrees with both
+  vault: ignorelinks
+  args: [query, --where, broken>0, --format, paths]
+  expect:
+    lines: ["Other.md"]
+
+# ------------------------------------------------- Reading around a match --
+
+- name: obsidian / backlinks can show the lines around a match
+  vault: obsidian
+  args: [backlinks, Notes/Lit Review.md, -B, "1", -A, "1", --format, json]
+  expect:
+    json_at: {"0.source": "Projects/Recipe.md"}
+    stdout_contains: ['"context"']
+
+- name: obsidian / without -A or -B there is no context key
+  vault: obsidian
+  args: [backlinks, Notes/Lit Review.md, --format, json]
+  expect:
+    stdout_excludes: ['"context"']
+
+- name: obsidian / links takes the same -A and -B flags
+  vault: obsidian
+  args: [links, Projects/Recipe.md, -A, "1", --format, json]
+  expect:
+    stdout_contains: ['"context"']
+
+- name: obsidian / tasks can show the lines around each task
+  vault: obsidian
+  args: [tasks, -C, "1", --file, Projects/Recipe.md]
+  expect:
+    stdout_contains: ["- [ ]"]
+
+- name: obsidian / tasks group by file
+  vault: obsidian
+  args: [tasks, --group, file]
+  expect:
+    stdout_contains: ["Projects/Recipe.md:"]
+
+- name: obsidian / tasks group by due date
+  vault: obsidian
+  args: [tasks, --group, date]
+  expect:
+    stdout_contains: ["2026-08-01:"]
+
+# ------------------------------------------------ Trimming what context returns --
+
+- name: obsidian / context carries the note's tasks
+  vault: obsidian
+  args: [context, Projects/Recipe.md, --format, json]
+  expect:
+    stdout_contains: ['"tasks"']
+
+- name: obsidian / --no-tasks drops them
+  vault: obsidian
+  args: [context, Projects/Recipe.md, --format, json, --no-tasks]
+  expect:
+    stdout_excludes: ['"tasks"']
+
+- name: obsidian / --no-content and --no-backlinks drop their sections
+  vault: obsidian
+  args: [context, Notes/Lit Review.md, --format, json, --no-content, --no-backlinks]
+  expect:
+    stdout_excludes: ['"content"', '"backlinks"']
+    stdout_contains: ['"path"']
+
+- name: obsidian / --max-content truncates rather than omitting
+  vault: obsidian
+  args: [context, Projects/Recipe.md, --format, json, --max-content, "10"]
+  expect:
+    json_at: {"content": "# Recipe\n\n\n... (truncated)"}
+
+# ------------------------------------------------ Rewriting links safely --
+# The command that earns the install, and the one with the most ways to be
+# subtly wrong. Everything below is one file's worth of link forms.
+
+- name: refactor / every link form to a renamed note is rewritten
+  vault: refactor
+  args: [rename, Target, Renamed]
+  expect:
+    file:
+      "source.md":
+        contains:
+          - "[[Renamed]]"
+          - "[[Renamed|the target]]"
+          - "[[Renamed#Section]]"
+          - "[the note](Renamed.md)"
+          - "[Human label](Renamed.md#a-heading)"
+
+- name: refactor / lookalikes are left alone
+  vault: refactor
+  args: [rename, Target, Renamed]
+  expect:
+    file:
+      "source.md":
+        contains:
+          # An image embed is not an outgoing link, and .png is not the note.
+          - "![Target](Target.png)"
+          # The URL merely ends the same way.
+          - "https://x.com/Target.md"
+          # So does the reference, and pkm:// is somewhere else too: the
+          # locator belongs to a provider, not to this vault's file names.
+          - "pkm://personal/Target"
+
+- name: refactor / a move leaves an external reference alone
+  vault: refactor
+  args: [move, Target.md, Archive/]
+  expect:
+    file:
+      "source.md":
+        contains: ["pkm://personal/Target"]
+
+- name: refactor / code examples keep their literal link text
+  vault: refactor
+  args: [rename, Target, Renamed]
+  expect:
+    file:
+      "source.md":
+        contains: ["[[Target]]"]
+
+- name: refactor / a folder prefix survives a rename
+  vault: refactor
+  args: [rename, Nested, Moved]
+  expect:
+    file:
+      "source.md":
+        contains: ["[x](Projects/Moved.md)"]
+
+# A wikilink may name its note with the extension, [[Recipe.md]]. The rename
+# pattern only knew the bare stem, so these links were left pointing at a file
+# that no longer existed.
+
+- name: md-extension / a rename follows a wikilink written with .md
+  vault: md-extension
+  args: [rename, Recipe, Argument]
+  expect:
+    stdout_contains: ["Updated 7 links in Index.md"]
+    file:
+      "Index.md":
+        contains:
+          - "bare: [[Argument.md]]"
+          - "[[Argument.md#Heading]]"
+          - "[[Argument.md^block]]"
+          - "[[Argument.md|the recipe]]"
+          - "![[Argument.md]]"
+          - "[[Argument.MD]]"
+          - "stay without it: [[Argument]]"
+          - "[[Recipe.mdx]]"
+          - "[[Recipe.md.bak]]"
+          - "[[Recipe2]]"
+          - "[[Recipe2.md]]"
+        excludes: ["[[Recipe.md]]", "[[Recipe.md#", "[[Recipe.md^", "[[Recipe.md|", "[[Recipe.MD]]"]
+
+- name: md-extension / a rename follows a folder-prefixed wikilink written with .md
+  vault: md-extension
+  args: [rename, Draft, Final]
+  expect:
+    file:
+      "Index.md":
+        contains: ["[[Papers/Final.md]]", "[[Papers/Final.md#Heading]]"]
+        excludes: ["Draft"]
+
+- name: md-extension / a move follows a wikilink written with .md
+  vault: md-extension
+  args: [move, Recipe.md, Archive/]
+  expect:
+    stdout_contains: ["Found 0 files with links to update"]
+    file:
+      "Index.md":
+        contains:
+          - "bare: [[Recipe.md]]"
+          - "[[Recipe.md#Heading]]"
+          - "[[Recipe.md^block]]"
+          - "[[Recipe.md|the recipe]]"
+          - "![[Recipe.md]]"
+          - "[[Recipe.MD]]"
+          - "stay without it: [[Recipe]]"
+          - "[[Recipe.mdx]]"
+          - "[[Recipe.md.bak]]"
+          - "[[Recipe2]]"
+          - "[[Recipe2.md]]"
+
+- name: md-extension / a move out of a folder follows a wikilink written with .md
+  vault: md-extension
+  args: [move, Papers/Draft.md, Archive/]
+  expect:
+    file:
+      "Index.md":
+        contains: ["[[Archive/Draft.md]]", "[[Archive/Draft.md#Heading]]"]
+        excludes: ["Papers/Draft"]
+
+- name: md-extension / a dry run counts wikilinks written with .md
+  vault: md-extension
+  args: [rename, Recipe, Argument, --dry-run]
+  expect:
+    stdout_contains: ["Found 1 files with links to update", "Index.md (7 links)"]
+
+# Folder.md names Papers/Draft.md by its bare name with the extension. That
+# must find the note the way [[Draft]] does, and nothing [[Draft]] would not.
+
+- name: md-extension / a bare wikilink with .md finds a note in a folder
+  vault: md-extension
+  args: [broken-links]
+  expect:
+    stdout_contains:
+      - "[[Draft.md#Nope]] (missing-heading"
+      - "[[Draft.md^nope]] (missing-block"
+      - "[[Draft.mdx]] (missing-note"
+      - "[[Draft.png]] (missing-note"
+      - "[[Draft.md.bak]] (missing-note"
+      - "[[Recipe.mdx]] (missing-note"
+      - "[[Recipe.md.bak]] (missing-note"
+    stdout_excludes:
+      - "[[Draft.md]]"
+      - "[[Draft.md#Heading]]"
+      - "[[Draft.md^block]]"
+      - "[[Draft.md|"
+      - "[[Draft.MD]]"
+      - "[[Draft.md#Nope]] (missing-note"
+      - "[[Report.md.md]]"
+      - "[[Same.md]]"
+
+- name: md-extension / a bare wikilink with .md is a backlink
+  vault: md-extension
+  args: [backlinks, Papers/Draft.md]
+  expect:
+    stdout_contains: ["Folder.md (line 5)", "Index.md (line 11)"]
+
+- name: md-extension / a file named with .md.md is found by its whole name
+  vault: md-extension
+  args: [backlinks, Notes/Report.md.md]
+  expect:
+    lines: ["Folder.md (line 17)"]
+
+- name: md-extension / a shared name resolves the same with or without .md
+  vault: md-extension
+  args: [orphans]
+  # [[Same]] and [[Same.md]] both land on Other/Same.md, so the other Same is
+  # the orphan either way.
+  expect:
+    stdout_contains: ["Papers/Same.md"]
+    stdout_excludes: ["Other/Same.md", "Report.md.md"]
+
+- name: md-extension / a rename of a folder note rewrites its bare .md links
+  vault: md-extension
+  args: [rename, Draft, Final]
+  expect:
+    file:
+      "Folder.md":
+        contains:
+          - "bare: [[Papers/Final.md|Final]]"
+          - "[[Papers/Final.md#Heading|Final#Heading]]"
+          - "[[Papers/Final.md^block|Final^block]]"
+          - "[[Papers/Final.md|the draft]]"
+          - "![[Papers/Final.md]]"
+          - "[[Draft.mdx]]"
+          - "[[Draft.png]]"
+          - "[[Draft.md.bak]]"
+        excludes: ["[[Draft.md]]", "[[Draft.md#Heading]]", "[[Draft.MD]]"]
+
+# ------------------------------------- A name with a space in it, in links --
+# The forms Obsidian writes when a note's name holds a space. Each referrer
+# here holds nothing but the one link, which is the point: pkm used to
+# decide which files to rewrite by looking for the note's name as a substring,
+# and neither `Old%20Note.md` nor a file listing only `<Old Note.md>` contains
+# "Old Note". The rename went ahead, the link was left behind, and nothing
+# said so.
+
+- name: encoded / a rename follows a percent-encoded link
+  vault: encoded
+  args: [rename, "Old Note", "New Note"]
+  expect:
+    file:
+      "encoded-only.md":
+        contains: ["[see](New%20Note.md)"]
+        excludes: ["Old%20Note.md"]
+
+- name: encoded / a rename follows an angle-wrapped link and keeps its shape
+  vault: encoded
+  args: [rename, "Old Note", "New Note"]
+  expect:
+    file:
+      "angle-only.md":
+        contains: ["[see](<New Note.md>)"]
+        excludes: ["<Old Note.md>"]
+
+- name: encoded / a move follows both forms
+  vault: encoded
+  args: [move, "Old Note.md", "Archive/"]
+  expect:
+    file:
+      "encoded-only.md":
+        contains: ["Archive/Old%20Note.md"]
+      "angle-only.md":
+        contains: ["<Archive/Old Note.md>"]
+
+- name: encoded / an angle-wrapped target reaches the graph whole
+  vault: encoded
+  args: [links, angle-only.md, --format, json]
+  # Read with the pattern for a bare target, `<Old Note.md>` matched up to the
+  # space: the graph recorded a link to `Old`, so the note lost an inbound link
+  # and gained a broken one.
+  expect:
+    json: [{target: "Old Note", line: 3}]
+
+- name: encoded / neither form is reported broken
+  vault: encoded
+  args: [broken-links, --format, json]
+  expect:
+    json: []
+
+# A name holding parentheses is the same defect from the other direction:
+# CommonMark allows them in a bare destination as long as they balance, and
+# reading up to the first `)` cut `Note%20(draft).md` down to `Note%20(draft`.
+# One wrong target invented a broken link, lost the note its only inbound one,
+# and made a rename walk past the link it should have followed.
+
+- name: encoded / a parenthesised name is read whole
+  vault: encoded
+  args: [links, paren-only.md, --format, json]
+  # The wikipedia URL alongside it balances its parentheses too, and is still
+  # an external link rather than a note.
+  expect:
+    json: [{target: "Note (draft)", line: 3}]
+
+- name: encoded / a parenthesised name is not an orphan
+  vault: encoded
+  args: [orphans, --format, json]
+  expect:
+    json_excludes: ["Note (draft).md"]
+
+- name: encoded / a rename follows a parenthesised link
+  vault: encoded
+  args: [rename, "Note (draft)", "Note final"]
+  expect:
+    file:
+      "paren-only.md":
+        contains: ["[see](Note%20final.md)"]
+        excludes: ["Note%20(draft)"]
+
+- name: encoded / a dry run names the files it would rewrite
+  vault: encoded
+  args: [rename, "Old Note", "New Note", --dry-run]
+  expect:
+    stdout_contains: ["encoded-only.md", "angle-only.md"]
+    file:
+      "encoded-only.md":
+        contains: ["Old%20Note.md"]
+
+- name: refactor / rename reports both paths as json
+  vault: refactor
+  args: [rename, Target, Renamed, --format, json]
+  expect:
+    stdout_contains: ["old_path", "new_path"]
+
+- name: refactor / move relocates a note and rewrites its links
+  vault: refactor
+  args: [move, Target.md, Archive/]
+  expect:
+    file:
+      "source.md":
+        contains: ["Archive/Target"]
+
+- name: refactor / a dry run writes nothing
+  vault: refactor
+  args: [move, Target.md, Archive/, --dry-run]
+  expect:
+    stdout_contains: ["DRY RUN"]
+    file:
+      "source.md":
+        contains: ["[[Target]]"]
+
+# ------------------------------------------------------ Moving a directory --
+#
+# `move` takes a directory as well as a note. The whole subtree moves, and
+# every link that *resolves* into it follows -- which is a different question
+# from "what mentions this name", and is why these cases keep two notes called
+# README around.
+
+- name: movedir / every link form into the directory is rewritten
+  vault: movedir
+  args: [move, Guide, Archive/]
+  expect:
+    file:
+      "top.md":
+        contains:
+          - 'related: "[[Archive/Guide/README]]"'
+          - "[[Archive/Guide/README|the guide]]"
+          - "[[Archive/Guide/README#Section]]"
+          - "[[Archive/Guide/README^b12]]"
+          - "![[Archive/Guide/assets/diagram.png]]"
+          - "[the guide](Archive/Guide/README.md)"
+          - '[the guide](Archive/Guide/README.md "Guide")'
+          - "[heading](Archive/Guide/README.md#a-heading)"
+          - "![diagram](Archive/Guide/assets/diagram.png)"
+          - "[supports:: [[Archive/Guide/README]]]"
+
+- name: movedir / lookalikes are left alone
+  vault: movedir
+  args: [move, Guide, Archive/]
+  expect:
+    file:
+      "top.md":
+        contains:
+          - "https://x.com/Guide/README.md"
+          - "pkm://personal/Guide/README"
+          - "prose: Guide/README.md is where it lives"
+          - "`[[Guide/README]]`"
+          - "%% [[Guide/README]] %%"
+          # The move honours the fence:
+          # content that is not prose holds no links to rewrite.
+          - "```\n[[Guide/README]]\n```"
+
+- name: movedir / a bare link to a different note of the same name is untouched
+  vault: movedir
+  args: [move, Guide, Archive/]
+  # Handbook/index.md's [[README]] is its own neighbour's, and stays a bare
+  # link. top.md's [[README]] was Guide's -- Guide sorts before Handbook at
+  # the same depth -- so it has to be qualified to keep pointing there now
+  # that Handbook's README is the nearer one.
+  expect:
+    file:
+      "Handbook/index.md":
+        contains: ["[[README]]"]
+        excludes: ["Archive"]
+      "top.md":
+        contains: ["bare: [[Archive/Guide/README]]"]
+
+- name: movedir / a moved note keeps its own links working
+  vault: movedir
+  args: [move, Guide, Archive/]
+  expect:
+    file:
+      # Structure is preserved, so links inside the subtree do not move.
+      "Archive/Guide/README.md":
+        contains:
+          - "[notes](notes.md)"
+          - "![diagram](assets/diagram.png)"
+          # This one left the subtree, so it is one level further away now.
+          - "[handbook](../../Handbook/README.md)"
+      "Archive/Guide/notes.md":
+        contains: ["[[README]]"]
+
+- name: movedir / an inbound link keeps the qualification it was written with
+  vault: movedir
+  args: [move, Guide, Archive/]
+  expect:
+    file:
+      "Notes/index.md":
+        contains:
+          - "[guide](../Archive/Guide/README.md)"
+          - "[guide](Archive/Guide/README.md)"
+
+- name: movedir / a directory dry run writes nothing
+  vault: movedir
+  args: [move, Guide, Archive/, --dry-run]
+  expect:
+    stdout_contains: ["DRY RUN", "Nothing was written."]
+    file:
+      "top.md":
+        contains: ["[[Guide/README]]"]
+      "Guide/README.md":
+        contains: ["[handbook](../Handbook/README.md)"]
+
+- name: movedir / a directory dry run reports the whole plan as json
+  vault: movedir
+  args: [move, Guide, Archive/, --dry-run, --format, json]
+  expect:
+    json_at:
+      "kind": "directory"
+      "old_path": "Guide"
+      "new_path": "Archive/Guide"
+      "dry_run": true
+      "applied": false
+      "blocked": false
+      "entries": 3
+      "notes": 2
+      "unsupported_links": []
+      "warnings": []
+      "moves.0": {"from": "Guide/README.md", "to": "Archive/Guide/README.md"}
+
+- name: movedir / a completed directory move reports what it did
+  vault: movedir
+  args: [move, Guide, Archive/, --format, json]
+  expect:
+    json_at:
+      "kind": "directory"
+      "old_path": "Guide"
+      "new_path": "Archive/Guide"
+      "applied": true
+      "entries": 3
+      "notes": 2
+
+- name: movedir / a destination inside the source is refused
+  vault: movedir
+  args: [move, Guide, Guide/inner]
+  expect:
+    exit: 1
+    stderr_contains: ["inside the source"]
+    file:
+      "top.md":
+        contains: ["[[Guide/README]]"]
+
+- name: movedir / moving a directory where it already is is refused
+  vault: movedir
+  args: [move, Guide, .]
+  expect:
+    exit: 1
+    stderr_contains: ["already there"]
+
+# ----------------------------------------------- Hard links and soft tags --
+#
+# `[[X]]` names a note and a missing one is a broken link. `#X` labels a topic
+# and promises nothing. The topics fixture is the vault this distinction is
+# for: `[[野鳥観察会]]` written for years as a label. A `#tag` argument looks one
+# up as a virtual subject; `demote` rewrites the exact form and nothing else.
+
+- name: topics / a tag selector finds every note carrying it
+  vault: topics
+  args: [backlinks, "#野鳥観察会", --format, json]
+  # Two inline in the daily note, one nested in Events's frontmatter, one org
+  # heading tag. Neither the excluded Archives/ note nor Code.md is an
+  # occurrence: code, inline spans and %%comments%% hold no references.
+  expect:
+    json_length: 4
+    json_contains:
+      - {"source": "Daily/2026-07-01.md", "line": 10, "tag": "野鳥観察会", "where": "inline"}
+      - {"source": "Daily/2026-07-01.md", "line": 22, "tag": "野鳥観察会", "where": "inline"}
+      - {"source": "Notes/Events.md", "line": 3, "tag": "野鳥観察会/発表", "where": "declared"}
+      - {"source": "Notes/Log.org", "line": 4, "tag": "野鳥観察会", "where": "declared"}
+    stdout_excludes: ["Archives/Old.md", "Code.md"]
+
+- name: topics / a tag selector answers in paths too
+  vault: topics
+  args: [backlinks, "#野鳥観察会", --format, paths]
+  expect:
+    lines: ["Daily/2026-07-01.md", "Notes/Events.md", "Notes/Log.org"]
+
+- name: topics / surrounding lines work the same way for a tag
+  vault: topics
+  args: [backlinks, "#野鳥観察会", -A, "1"]
+  expect:
+    stdout_contains:
+      - "Daily/2026-07-01.md (line 10) #野鳥観察会"
+      - "- 観察記録を書いた #野鳥観察会"
+      - "- 別の話題 #work/events"
+
+- name: topics / a tag covers the tags nested under it
+  vault: topics
+  args: [backlinks, "#work", --format, paths]
+  expect:
+    lines: ["Daily/2026-07-01.md", "Notes/Events.md", "Notes/Log.org"]
+
+- name: topics / a nested tag does not reach back up to its parent
+  vault: topics
+  args: [backlinks, "#野鳥観察会/発表", --format, json]
+  expect:
+    json_length: 1
+    json_at: {"0.source": "Notes/Events.md"}
+
+- name: topics / a tag that is not one is refused, not searched
+  vault: topics
+  args: [backlinks, "#8/18", --format, json]
+  expect:
+    exit: 1
+    stderr_contains: ["Not a tag", "#8/18"]
+
+- name: topics / context on a tag is a virtual subject, not a note
+  vault: topics
+  args: [context, "#野鳥観察会", --format, json]
+  expect:
+    json_at:
+      kind: "tag"
+      tag: "野鳥観察会"
+      selector: "#野鳥観察会"
+      notes: ["Daily/2026-07-01.md", "Notes/Events.md", "Notes/Log.org"]
+      nested_tags: ["野鳥観察会/発表"]
+      stats: {"notes": 3, "occurrences": 4}
+      "occurrences.0.text": "- 観察記録を書いた #野鳥観察会"
+      "tasks.0.text": "日程を設定する #野鳥観察会"
+  # A tag has no note, so it has no path and no content of its own.
+    stdout_excludes: ['"path"', '"headings"']
+
+- name: topics / context on a note is unchanged by any of this
+  vault: topics
+  args: [context, Notes/Events.md, --format, json]
+  expect:
+    json_at:
+      path: "Notes/Events.md"
+      title: "Events"
+    stdout_excludes: ['"kind"']
+
+- name: topics / a label written as a wikilink is still a broken link
+  vault: topics
+  args: [broken-links, --format, paths]
+  sorted: true
+  expect:
+    lines: ["Daily/2026-07-01.md", "Daily/2026-07-02.md", "Notes/Log.org"]
+
+- name: topics / a dry run reports the whole plan and writes nothing
+  vault: topics
+  args: [demote, 野鳥観察会, --dry-run]
+  expect:
+    stdout_contains:
+      - "[DRY RUN] Demoting [[野鳥観察会]] -> #野鳥観察会"
+      - "9: [[野鳥観察会]] -> #野鳥観察会"
+      - "cannot be demoted (alias)"
+      - "cannot be demoted (anchor)"
+      - "cannot be demoted (embed)"
+      - "cannot be demoted (path-qualified)"
+      - "cannot be demoted (adjacent text)"
+      - "cannot be demoted (org-mode)"
+      - "Nothing was written."
+    file:
+      "Daily/2026-07-01.md":
+        contains: ["- 発表の準備をした [[野鳥観察会]]"]
+      "Daily/2026-07-02.md":
+        contains: ["[[野鳥観察会]] の続き。"]
+
+- name: topics / a dry run reports the plan as json
+  vault: topics
+  args: [demote, "[[野鳥観察会]]", --dry-run, --format, json]
+  expect:
+    json_at:
+      kind: "demote"
+      target: "野鳥観察会"
+      tag: "野鳥観察会"
+      dry_run: true
+      applied: false
+      links_updated: 2
+      files_updated: ["Daily/2026-07-01.md", "Daily/2026-07-02.md"]
+      "edits.0.changes.0": {"line": 9, "before": "[[野鳥観察会]]", "after": "#野鳥観察会"}
+      "skipped.0": {"file": "Daily/2026-07-01.md", "line": 15, "text": "[[野鳥観察会|観察の件]]", "reason": "alias"}
+
+- name: topics / a demote rewrites the exact form and only the exact form
+  vault: topics
+  args: [demote, 野鳥観察会]
+  expect:
+    stdout_contains: ["Done! Demoted 2 links in 2 files."]
+    file:
+      "Daily/2026-07-01.md":
+        contains:
+          - "- 発表の準備をした #野鳥観察会"
+          # Everything a tag cannot hold survives untouched.
+          - "- an alias: [[野鳥観察会|観察の件]]"
+          - "- a heading: [[野鳥観察会#発表]]"
+          - "- a block: [[野鳥観察会^b12]]"
+          - "- an embed: ![[野鳥観察会]]"
+          - "- a path: [[Archives/野鳥観察会]]"
+          - "- 助詞が続く場合: [[野鳥観察会]]の進捗"
+      "Daily/2026-07-02.md":
+        contains: ["#野鳥観察会 の続き。"]
+      # Code, inline spans and comments are not prose and hold no references.
+      "Code.md":
+        contains: ["[[野鳥観察会]] and #野鳥観察会", "`[[野鳥観察会]]`", "%% [[野鳥観察会]] and #野鳥観察会 %%"]
+      # An excluded note is not the vault's to rewrite.
+      "Archives/Old.md":
+        contains: ["Its [[野鳥観察会]] and its #野鳥観察会"]
+      # pkm reads org and does not rewrite it.
+      "Notes/Log.org":
+        contains: ["this [[野鳥観察会]] is"]
+
+- name: topics / demoting a target that names a real note is refused
+  vault: topics
+  args: [demote, Events]
+  expect:
+    exit: 1
+    stderr_contains: ["Notes/Events.md", "--allow-existing-note"]
+
+- name: topics / a target nothing links to is an error rather than a no-op
+  vault: topics
+  args: [demote, 野鳥観察会計画]
+  expect:
+    exit: 1
+    stderr_contains: ["No [[野鳥観察会計画]] wikilinks found."]
+
+- name: topics / a target that cannot be spelled as a tag says how to proceed
+  vault: topics
+  args: [demote, "Reading Queue"]
+  expect:
+    exit: 1
+    stderr_contains: ["cannot be written as a tag", "--tag Reading-Queue"]
+
+- name: topics / a path-qualified target is refused
+  vault: topics
+  args: [demote, "Archives/野鳥観察会"]
+  expect:
+    exit: 1
+    stderr_contains: ["Path-qualified target"]
+
+- name: topics / tags still lists what the vault carries
+  vault: topics
+  args: [tags, --format, json]
+  expect:
+    stdout_contains: ["野鳥観察会", "work/events", "野鳥観察会/発表"]
+    stdout_excludes: ["Archives"]
+
+# ------------------------------------------------------ The reference broker --
+#
+# A reference names a provider; the local provider config says what runs for
+# it. These cases use `printf` and `false` as providers, because pkm is
+# provider-agnostic: a provider is whatever command the user configured, and
+# nothing in pkm knows or cares what that command talks to.
+#
+# The `providers:` key on a case is the local config the run starts with,
+# written outside the vault. `expect.providers` reads it back afterwards.
+
+- name: broker / providers are listed from the local config, not the vault
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [op, read, "op://pkm/{locator}/value"]
+  args: [provider, list]
+  # Even with no pkm.yaml anywhere: the broker is not a vault
+  # command, and works from any directory.
+  expect:
+    lines: ['personal  ["op","read","op://pkm/{locator}/value"]']
+
+- name: broker / an unconfigured machine lists nothing
+  vault: bare
+  args: [provider, list, --format, json]
+  expect:
+    json: []
+
+- name: broker / set adds a provider without disturbing the others
+  vault: bare
+  providers: |
+    providers:
+      work:
+        command: [work-tool, "{locator}"]
+  args: [provider, set, personal, --, op, read, "op://pkm/{locator}/value"]
+  expect:
+    stdout_contains: ["personal", "providers.yaml"]
+    providers:
+      contains: ["personal:", "work:", "op://pkm/{locator}/value", "work-tool"]
+
+- name: broker / a command that never reads the locator is refused
+  vault: bare
+  args: [provider, set, personal, --, echo, hello]
+  # Without the placeholder the command answers the same thing for every
+  # reference, which means the reference was never read.
+  expect:
+    exit: 2
+    stderr_contains: ["{locator}"]
+    providers:
+      excludes: ["personal"]
+
+- name: broker / a provider name outside the grammar is refused
+  vault: bare
+  args: [provider, set, "Personal", --, echo, "{locator}"]
+  expect:
+    exit: 2
+    stderr_contains: ["Invalid provider name"]
+
+- name: broker / remove forgets one provider and keeps the rest
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [op, read, "op://pkm/{locator}/value"]
+      work:
+        command: [work-tool, "{locator}"]
+  args: [provider, remove, personal]
+  expect:
+    providers:
+      contains: ["work:"]
+      excludes: ["personal:"]
+
+- name: broker / removing a provider that was never there says so
+  vault: bare
+  args: [provider, remove, personal]
+  expect:
+    exit: 3
+    stderr_contains: ["No provider named"]
+
+- name: broker / resolve prints what the provider command wrote
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [printf, "%s\n", "value-of-{locator}"]
+  args: [resolve, "pkm://personal/address.home"]
+  expect:
+    lines: ["value-of-address.home"]
+
+- name: broker / every {locator} in every argument is substituted
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [printf, "%s|%s\n", "{locator}", "a-{locator}-b"]
+  args: [resolve, "pkm://personal/tokens/ci.deploy"]
+  expect:
+    lines: ["tokens/ci.deploy|a-tokens/ci.deploy-b"]
+
+- name: broker / a dry run prints the argv and runs nothing
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [false, "op://pkm/{locator}/value"]
+  # `false` would fail if it ran, so exit 0 is the proof that it did not.
+  args: [resolve, "pkm://personal/address.home", --dry-run]
+  expect:
+    lines: ['["false","op://pkm/address.home/value"]']
+
+- name: broker / a reference outside the grammar never reaches a provider
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [printf, "%s\n", "{locator}"]
+  args: [resolve, "pkm://personal/../etc/passwd"]
+  expect:
+    exit: 2
+    stderr_contains: ["pkm reference"]
+
+- name: broker / an unknown provider is its own failure
+  vault: bare
+  args: [resolve, "pkm://personal/address.home"]
+  expect:
+    exit: 3
+    stderr_contains: ["No provider named", "provider set"]
+
+- name: broker / a provider command that fails is reported as a failure
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [false, "{locator}"]
+  args: [resolve, "pkm://personal/address.home"]
+  expect:
+    exit: 4
+    stderr_contains: ["failed"]
+
+- name: broker / a provider that returns nothing has not resolved anything
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [true, "{locator}"]
+  # `true` succeeds and prints nothing. An empty value is not a value: a
+  # caller that took it would be acting on a secret it never received.
+  args: [resolve, "pkm://personal/address.home"]
+  expect:
+    exit: 4
+    stderr_contains: ["empty value"]
+
+- name: broker / a timeout has to be a positive number of seconds
+  vault: bare
+  providers: |
+    providers:
+      personal:
+        command: [printf, "%s\n", "{locator}"]
+  args: [resolve, "pkm://personal/address.home", --timeout, "0"]
+  expect:
+    exit: 2
+    stderr_contains: ["--timeout"]
+
+- name: vaultproviders / a provider declared by the vault is not a provider
+  vault: vaultproviders
+  # pkm.yaml declares `providers: fromvault: command: [touch, ...]`.
+  # It travels with the notes, so nothing in it is executable configuration:
+  # resolving through it must fail the same way an empty machine does.
+  # `resolve` never reads a vault, so the declaration is unreachable here
+  # rather than merely refused.
+  args: [resolve, "pkm://fromvault/x"]
+  expect:
+    exit: 3
+    stderr_contains: ["No provider named"]
+
+- name: vaultproviders / a vault command refuses the block by name
+  vault: vaultproviders
+  # The commands that do read pkm.yaml say what is wrong with it and
+  # where executable configuration belongs, rather than skipping the block and
+  # leaving the vault looking configured.
+  args: [links, Note.md]
+  expect:
+    exit: 1
+    stderr_contains:
+      - "`providers` is not vault configuration"
+      - "pkm provider set"
+      - "pkm.yaml"
+
+# --------------------------------------------------------- Target discovery --
+
+- name: targets / excluded notes and leaf files are valid destinations
+  vault: targets
+  args: [broken-links, --format, json]
+  expect:
+    json: []
+
+- name: targets / excluded notes and leaves stay out of query results
+  vault: targets
+  args: [query, --format, paths]
+  expect:
+    stdout_contains: ["research/survey/foo.md", "research/papers/foo/summary.md"]
+    stdout_excludes: ["logs/", "assets/", ".pdf", ".txt", ".json"]
+
+- name: targets / hubs rank notes, not leaf targets
+  vault: targets
+  args: [hubs, --limit, "20", --format, paths]
+  expect:
+    stdout_contains: ["research/survey/foo.md", "research/papers/foo/summary.md"]
+    stdout_excludes: ["logs/", "assets/", ".pdf", ".txt", ".json"]
+
+- name: targets / backlinks can name a leaf target
+  vault: targets
+  args: [backlinks, assets/paper.pdf, --format, paths]
+  expect:
+    lines: ["Source.md"]
+
+# ------------------------------------------------------- Planning repairs --
+#
+# `rename` and `move` keep links intact through a refactor pkm performs.
+# `repair-links` is the other half: the links that broke while pkm was not
+# looking. It proposes an edit only where the filesystem settles it, and V1
+# never writes.
+
+- name: repair / a stale path with one destination is a safe repair
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # Index.md line 10 writes [[legacy/notes/Foo.md]]. Only notes/Foo.md ends
+  # with "notes/Foo.md", so the leading directory is stale and nothing else
+  # about the link is in doubt.
+  expect:
+    json_at:
+      kind: "repair-links"
+      dry_run: true
+      applied: false
+      summary: {"files": 2, "occurrences": 13, "safe": 6, "ambiguous": 3, "unresolved": 4}
+      "occurrences.1.source": "Index.md"
+      "occurrences.1.line": 10
+      "occurrences.1.column": 3
+      "occurrences.1.syntax": "wikilink"
+      "occurrences.1.raw": "[[legacy/notes/Foo.md]]"
+      "occurrences.1.raw_target": "legacy/notes/Foo.md"
+      "occurrences.1.target": "legacy/notes/Foo.md"
+      "occurrences.1.reason": "missing-path"
+      "occurrences.1.status": "safe"
+      "occurrences.1.candidates":
+        - {"path": "notes/Foo.md", "basis": "unique-path-suffix", "matched": "notes/Foo.md"}
+      "occurrences.1.edit.before": "[[legacy/notes/Foo.md]]"
+      "occurrences.1.edit.after": "[[notes/Foo.md]]"
+      "occurrences.1.edit.target_before": "legacy/notes/Foo.md"
+      "occurrences.1.edit.target_after": "notes/Foo.md"
+      "occurrences.1.edit.resolves_to": "notes/Foo.md"
+
+- name: repair / a link written in frontmatter is an occurrence like any other
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # Obsidian resolves a wikilink written as a property value, so the graph
+  # counts it and so does this -- with the line and column it sits on.
+  expect:
+    json_at:
+      "occurrences.0.line": 3
+      "occurrences.0.column": 11
+      "occurrences.0.status": "safe"
+      "occurrences.0.edit.after": "[[notes/Foo.md]]"
+
+- name: repair / an excluded note is a valid destination
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # Archive/ is excluded, so it is nobody's note -- and still a real file a
+  # link may point at, which is the rule the resolver already follows.
+  expect:
+    json_at:
+      "occurrences.2.raw": "[[legacy/Archive/Old Plan]]"
+      "occurrences.2.status": "safe"
+      "occurrences.2.edit.after": "[[Archive/Old Plan]]"
+      "occurrences.2.edit.resolves_to": "Archive/Old Plan.md"
+
+- name: repair / a non-note leaf is a valid destination
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  expect:
+    json_at:
+      "occurrences.3.raw": "[[legacy/assets/paper.pdf]]"
+      "occurrences.3.status": "safe"
+      "occurrences.3.edit.after": "[[assets/paper.pdf]]"
+      "occurrences.3.edit.resolves_to": "assets/paper.pdf"
+
+- name: repair / an encoding that survived a round trip is normalised
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # Decoding is not a guess about meaning: it yields the link that was meant,
+  # and the resolver's ordinary rules then apply to it unchanged.
+  expect:
+    json_at:
+      "occurrences.4.raw": "[[Docs/My%20Note]]"
+      "occurrences.4.status": "safe"
+      "occurrences.4.candidates.0.basis": "percent-decoding"
+      "occurrences.4.edit.after": "[[Docs/My Note]]"
+
+- name: repair / a markdown link keeps its label, extension and encoding
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  expect:
+    json_at:
+      "occurrences.5.syntax": "markdown"
+      "occurrences.5.raw": "[Old plan](legacy/Archive/Old%20Plan.md)"
+      "occurrences.5.status": "safe"
+      "occurrences.5.edit.after": "[Old plan](Archive/Old%20Plan.md)"
+
+- name: repair / two destinations are ambiguous, never safe
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # Handbook/docs/README.md and Manual/docs/README.md both end the same way.
+  # Choosing between them is a judgement about meaning, so nothing is proposed.
+  expect:
+    json_at:
+      "occurrences.6.raw": "[[stale/docs/README.md]]"
+      "occurrences.6.status": "ambiguous"
+      "occurrences.6.edit": null
+      "occurrences.6.candidates":
+        - {"path": "Handbook/docs/README.md", "basis": "path-suffix", "matched": "docs/README.md"}
+        - {"path": "Manual/docs/README.md", "basis": "path-suffix", "matched": "docs/README.md"}
+
+- name: repair / a matching basename under a wrong directory is only a suggestion
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # [[old/Bar/Foo.md]] and notes/Foo.md share a filename and nothing else.
+  # One component is a resemblance; two are a path.
+  expect:
+    json_at:
+      "occurrences.10.raw": "[[old/Bar/Foo.md]]"
+      "occurrences.10.status": "ambiguous"
+      "occurrences.10.edit": null
+      "occurrences.10.candidates":
+        - {"path": "notes/Foo.md", "basis": "basename", "matched": "Foo.md"}
+
+- name: repair / decoding that lands only by basename is not safe
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # The boundary, in one fixture: line 13 and line 47 carry the same encoding
+  # and decode to the same file. [[Docs/My%20Note]] names its path, so it is
+  # safe. [[My%20Note]] names only the filename, and reaches Docs/My Note.md
+  # through Obsidian's basename candidate selection -- which is not path
+  # evidence, and must not become safe just because an encoding fix was involved.
+  expect:
+    json_at:
+      "occurrences.11.raw": "[[My%20Note]]"
+      "occurrences.11.status": "ambiguous"
+      "occurrences.11.edit": null
+      "occurrences.11.candidates":
+        - {"path": "Docs/My Note.md", "basis": "basename", "matched": "My Note"}
+      # The same destination, reached by path, is still safe.
+      "occurrences.4.raw": "[[Docs/My%20Note]]"
+      "occurrences.4.status": "safe"
+      "occurrences.4.edit.resolves_to": "Docs/My Note.md"
+
+- name: repair / a renamed concept is unresolved, never safe
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # DigitalGarden.md is what [[Garden]] was renamed into. No filesystem knows
+  # that, so pkm does not either.
+  expect:
+    json_at:
+      "occurrences.7.target": "Garden"
+      "occurrences.7.reason": "missing-note"
+      "occurrences.7.status": "unresolved"
+      "occurrences.7.candidates": []
+      "occurrences.7.edit": null
+    stdout_excludes: ["DigitalGarden"]
+
+- name: repair / a missing date and a citation label name no note
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  expect:
+    json_at:
+      "occurrences.8.target": "2026-07-04"
+      "occurrences.8.reason": "missing-date"
+      "occurrences.8.status": "unresolved"
+      "occurrences.9.target": "12"
+      "occurrences.9.reason": "numeric-label"
+      "occurrences.9.status": "unresolved"
+
+- name: repair / an org link is reported with its line and never repaired
+  vault: repair
+  args: [repair-links, --dry-run, --format, json]
+  # pkm reads org and does not rewrite it, here as in move and demote, so
+  # proposing an edit would promise something no apply could keep. There is no
+  # column either: org masking does not preserve byte offsets.
+  expect:
+    json_at:
+      "occurrences.12.source": "Log.org"
+      "occurrences.12.line": 3
+      "occurrences.12.column": null
+      "occurrences.12.syntax": "org"
+      "occurrences.12.reason": "org-link"
+      "occurrences.12.status": "unresolved"
+      "occurrences.12.edit": null
+
+- name: repair / code, inline spans and comments hold no occurrences
+  vault: repair
+  args: [repair-links, --dry-run]
+  # Index.md repeats [[legacy/notes/Foo.md]] in a fence, in an inline span and
+  # in a %%comment%%. Two occurrences of it are references; three are not.
+  expect:
+    stdout_contains: ["Index.md:3:11", "Index.md:10:3"]
+    stdout_excludes: ["Index.md:32", "Index.md:35", "Index.md:37"]
+
+- name: repair / a valid note-relative link is not a repair
+  vault: repair
+  args: [repair-links, --dry-run]
+  # research/survey/index.md links ../papers/foo/summary.md, which resolves.
+  # A link that works is never rewritten for style.
+  expect:
+    stdout_excludes: ["research/survey", "summary.md"]
+
+- name: repair / the text report says why, and says nothing was written
+  vault: repair
+  args: [repair-links, --dry-run]
+  expect:
+    stdout_contains:
+      - "[DRY RUN] repair-links: 13 broken link occurrence(s) in 2 file(s)"
+      - "safe 6, ambiguous 3, unresolved 4"
+      - "[[legacy/notes/Foo.md]] -> [[notes/Foo.md]]"
+      - "unique-path-suffix: the only file whose path ends with \"notes/Foo.md\""
+      - "2 files end with \"docs/README.md\""
+      - "Nothing was written. repair-links plans repairs; it never edits the vault."
+    file:
+      "Index.md":
+        contains: ["[[legacy/notes/Foo.md]]", "[[Docs/My%20Note]]"]
+        excludes: ["[[notes/Foo.md]]"]
+
+- name: repair / without --dry-run it refuses and writes nothing
+  vault: repair
+  args: [repair-links]
+  expect:
+    exit: 2
+    stderr_contains: ["--dry-run", "never writes"]
+    file:
+      "Index.md":
+        contains: ["[[legacy/notes/Foo.md]]"]
+        excludes: ["[[notes/Foo.md]]"]
+
+- name: repair / broken-links reports the same occurrences without a plan
+  vault: repair
+  args: [broken-links, --format, json]
+  expect:
+    json_length: 13
+    json_at:
+      "1.source": "Index.md"
+      "1.line": 10
+      "1.raw": "[[legacy/notes/Foo.md]]"
+      "1.status": "safe"
+      "1.candidates.0.path": "notes/Foo.md"
+    # The plan belongs to repair-links; broken-links only says what is broken.
+    stdout_excludes: ["byte_start", "resolves_to"]
+
+- name: repair / broken-links still answers in paths
+  vault: repair
+  args: [broken-links, --format, paths]
+  expect:
+    lines: ["Index.md", "Log.org"]
+
+- name: repair / lint counts what the occurrence scan reports
+  vault: repair
+  args: [lint, --check, broken-links, --format, json]
+  expect:
+    exit: 1
+    json_at:
+      summary.broken_links: 13
+
+# ---------------------------------------------------------------- The skill --
+
+- name: bare / the skill is embedded and printable without a vault
+  vault: bare
+  args: [skill]
+  # An agent host gets the instructions from the binary, not from a checkout,
+  # so this must work anywhere -- including where there is no config.
+  expect:
+    stdout_contains: ["name: pkm", "description:", "# pkm"]
+
+- name: bare / the printed skill only names commands that exist
+  vault: bare
+  args: [skill]
+  expect:
+    stdout_excludes: ["pkm rag", "pkm search ", "pkm impute"]

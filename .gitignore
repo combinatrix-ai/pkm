@@ -1,0 +1,23 @@
+# Rust
+/target/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# pkm's own state, if it is ever run inside this repo
+.pkm/
+
+# OS
+.DS_Store
+*.log
+
+# Website dependencies and generated documentation
+/node_modules/
+/website/guide/
+/website/reference/
+/website/public/llms-full.txt
+/website/.vitepress/cache/
+/website/.vitepress/dist/

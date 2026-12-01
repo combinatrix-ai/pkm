@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "codex/release-*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust:
+    name: Rust / pkm
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned rather than "stable": clippy gains lints with every release, so
+      # -D warnings on a floating toolchain fails builds for reasons unrelated
+      # to the commit under test, and on a lint the author could not have run.
+      - uses: dtolnay/rust-toolchain@1.97.1
+        with:
+          components: clippy, rustfmt
+
+      - name: Format
+        run: cargo fmt -- --check
+
+      - name: Lint
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --features self-update -- -D warnings
+
+      # Unit tests cover the parser, org reader, vault scan, templater, tasks
+      # and query. The contract suite drives the built binary against fixture
+      # vaults, which is what the CLI actually promises callers.
+      # Both suites finish in about two minutes. A hung test otherwise keeps
+      # the run in progress for the job's six-hour default and its log is not
+      # retrievable until then; failing the step keeps libtest's "has been
+      # running for over 60 seconds" line, which names the test.
+      - name: Test
+        timeout-minutes: 10
+        run: |
+          cargo test
+          cargo test --features self-update
+
+      - name: Build release binaries
+        run: cargo build --release --bin pkm

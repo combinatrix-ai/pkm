@@ -1,6 +1,6 @@
 # Lint rules
 
-`pkm lint` checks the vault for unreadable notes, broken links, orphans, duplicate names, empty notes, frontmatter and required headings. Rules are configured in `pkm.yaml` and can be scoped by path or by metadata.
+`pkm lint` checks the vault for unreadable notes, broken links, orphans, duplicate names, empty notes, frontmatter, frontmatter that does not parse and required headings. Rules are configured in `pkm.yaml` and can be scoped by path or by metadata.
 
 ## Selecting files for lint
 
@@ -34,7 +34,7 @@ for `Quick Start`), including numbered duplicate slugs. Required-heading policie
 still compare heading titles, not slugs.
 
 `lint.rules` controls the checks reported by `pkm lint`:
-`unreadable`, `broken-links`, `orphans`, `duplicates`, `empty`, `frontmatter`, `headings` and `single-entry`. Every rule
+`unreadable`, `broken-links`, `orphans`, `duplicates`, `empty`, `frontmatter`, `frontmatter-syntax`, `headings` and `single-entry`. Every rule
 is enabled with no configuration, preserving the default all-checks report.
 Set `enabled: false` to omit a rule from a plain `pkm lint`; an explicit
 `pkm lint --check RULE` always runs that rule. `--check` may be repeated.
@@ -97,6 +97,15 @@ error naming the key, rather than a default quietly taking over — a config
 typo otherwise changes what every command does and says nothing. This strictness
 is the config's alone: an ordinary note with a broken YAML header is still read
 without its frontmatter rather than aborting a scan.
+
+`frontmatter-syntax` reports such a header: one that YAML cannot parse, or one
+that parses to something other than key-value pairs, with the parser's message
+as `detail` and severity `error`. It is a rule of its own, apart from
+`frontmatter`, so that a vault which disables `frontmatter` because most of its
+notes carry no header still learns about a header that exists and is broken.
+Obsidian shows no properties for such a note. A note without a header and an
+empty header (`---` followed by `---`) are not reported. The usual cause is a
+value with `: ` in it; quote the value.
 
 No folder name is special. `Templates/` is in the generated `exclude` because
 the daily-note template lives there and an unexpanded template is not one of

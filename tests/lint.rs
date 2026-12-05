@@ -316,16 +316,15 @@ fn invalid_yaml_frontmatter_is_reported_with_the_yaml_error() {
         &[("Broken.md", "---\ntitle: Plan: phase 2\n---\nBody.\n")],
     );
 
-    let result = vault.json(&["lint", "--check", "frontmatter", "--format", "json"]);
+    let result = vault.json(&["lint", "--check", "frontmatter-syntax", "--format", "json"]);
 
-    assert_eq!(result["summary"]["missing_frontmatter"], 0);
-    assert_eq!(result["summary"]["frontmatter_errors"], 1);
+    assert_eq!(result["summary"]["frontmatter_syntax"], 1);
     assert_eq!(result["summary"]["total_issues"], 1);
     let issue = &result["issues"][0];
     let yaml_error = serde_yaml::from_str::<serde_yaml::Value>(header)
         .unwrap_err()
         .to_string();
-    assert_eq!(issue["type"], "frontmatter");
+    assert_eq!(issue["type"], "frontmatter-syntax");
     assert_eq!(issue["file"], "Broken.md");
     assert_eq!(issue["severity"], "error");
     assert!(issue["detail"].as_str().unwrap().contains(&yaml_error));
@@ -339,19 +338,83 @@ fn non_mapping_yaml_frontmatter_is_reported_as_an_error() {
             ("Sequence.md", "---\n- one\n- two\n---\nBody.\n"),
             ("Null.md", "---\nnull\n---\nBody.\n"),
             ("Empty.md", "---\n---\nBody.\n"),
+            ("Plain.md", "No header at all.\n"),
         ],
+    );
+
+    let result = vault.json(&["lint", "--check", "frontmatter-syntax", "--format", "json"]);
+
+    assert_eq!(result["summary"]["frontmatter_syntax"], 2);
+    assert_eq!(result["summary"]["total_issues"], 2);
+    let issues = result["issues"].to_string();
+    assert!(issues.contains("Sequence.md"));
+    assert!(issues.contains("Null.md"));
+    assert!(issues.contains("mapping"));
+    assert!(!issues.contains("Empty.md"));
+    assert!(!issues.contains("Plain.md"));
+}
+
+#[test]
+fn broken_yaml_is_reported_while_the_frontmatter_rule_is_disabled() {
+    let vault = Vault::new(
+        "lint:\n  rules:\n    frontmatter:\n      enabled: false\n",
+        &[
+            (
+                "Broken.md",
+                "---\ntitle: Plan: phase 2\n---\nBody text here.\n",
+            ),
+            (
+                "Plain.md",
+                "No header, which the disabled rule would report.\n",
+            ),
+        ],
+    );
+
+    let result = vault.json(&["lint", "--format", "json"]);
+
+    assert_eq!(result["summary"]["frontmatter_syntax"], 1);
+    assert!(result["summary"].get("missing_frontmatter").is_none());
+    let syntax: Vec<_> = result["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|issue| issue["type"] == "frontmatter-syntax")
+        .collect();
+    assert_eq!(syntax.len(), 1);
+    assert_eq!(syntax[0]["file"], "Broken.md");
+}
+
+#[test]
+fn frontmatter_rule_leaves_broken_yaml_to_frontmatter_syntax() {
+    let vault = Vault::new(
+        "",
+        &[("Broken.md", "---\ntitle: Plan: phase 2\n---\nBody.\n")],
     );
 
     let result = vault.json(&["lint", "--check", "frontmatter", "--format", "json"]);
 
     assert_eq!(result["summary"]["missing_frontmatter"], 0);
-    assert_eq!(result["summary"]["frontmatter_errors"], 2);
-    assert_eq!(result["summary"]["total_issues"], 2);
-    assert_eq!(result["issues"].as_array().unwrap().len(), 2);
-    assert!(result["issues"].to_string().contains("Sequence.md"));
-    assert!(result["issues"].to_string().contains("Null.md"));
-    assert!(result["issues"].to_string().contains("mapping"));
-    assert!(!result["issues"].to_string().contains("Empty.md"));
+    assert_eq!(result["summary"]["frontmatter_errors"], 0);
+    assert_eq!(result["summary"]["total_issues"], 0);
+}
+
+#[test]
+fn frontmatter_syntax_honours_path_exclusion() {
+    let vault = Vault::new(
+        "lint:\n  rules:\n    frontmatter-syntax:\n      exclude: [Imports]\n",
+        &[
+            (
+                "Imports/Broken.md",
+                "---\ntitle: Plan: phase 2\n---\nBody.\n",
+            ),
+            ("Notes/Broken.md", "---\ntitle: Plan: phase 2\n---\nBody.\n"),
+        ],
+    );
+
+    let result = vault.json(&["lint", "--check", "frontmatter-syntax", "--format", "json"]);
+
+    assert_eq!(result["summary"]["frontmatter_syntax"], 1);
+    assert_eq!(result["issues"][0]["file"], "Notes/Broken.md");
 }
 
 #[test]

@@ -31,6 +31,7 @@ pub const LINT_RULE_NAMES: &[&str] = &[
     "duplicates",
     "empty",
     "frontmatter",
+    "frontmatter-syntax",
     "headings",
     "single-entry",
 ];

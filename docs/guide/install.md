@@ -7,7 +7,7 @@ virtualenv, no dependency resolution. That is the point: pkm is for
 machines where you would rather not stand up a runtime.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.1.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.2.0/install.sh | sh
 ```
 
 That puts the binary in `~/.local/bin`, verifies it against the release's
@@ -18,13 +18,13 @@ Codex it finds. `--bin-dir`, `--version` and `--skill none` change all three;
 Or take the archive yourself, from
 [Releases](https://github.com/combinatrix-ai/pkm/releases):
 
-Choose the archive matching your OS and CPU. v0.1.0 supports macOS arm64 /
+Choose the archive matching your OS and CPU. v0.2.0 supports macOS arm64 /
 x86_64 and Linux arm64 / x86_64 (musl). Windows is not a release target.
 
 Verify its GitHub Actions provenance before extracting it:
 
 ```bash
-gh attestation verify pkm-v0.1.0-aarch64-apple-darwin.tar.gz --repo combinatrix-ai/pkm
+gh attestation verify pkm-v0.2.0-aarch64-apple-darwin.tar.gz --repo combinatrix-ai/pkm
 ```
 
 Linux builds are musl-linked, so they run on Alpine and in a scratch

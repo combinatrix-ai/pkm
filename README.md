@@ -47,7 +47,7 @@ behavioral limits.
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.1.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.2.0/install.sh | sh
 ```
 
 Installs to `~/.local/bin`, verifies archive checksums, and registers the
@@ -118,7 +118,7 @@ workspaces and plugin execution remain outside its scope. See the
 
 ## Status
 
-Alpha. This README describes v0.1.0. Before 1.0, routine releases may include
+Alpha. This README describes v0.2.0. Before 1.0, routine releases may include
 features and fixes in the patch number; minor versions mark larger milestones
 or changes that require users to adjust their commands or configuration.
 The CLI may still change before 1.0.

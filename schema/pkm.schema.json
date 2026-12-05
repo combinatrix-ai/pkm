@@ -62,6 +62,7 @@
             "duplicates": { "$ref": "#/$defs/lintRule" },
             "empty": { "$ref": "#/$defs/lintRule" },
             "frontmatter": { "$ref": "#/$defs/lintRule" },
+            "frontmatter-syntax": { "$ref": "#/$defs/lintRule" },
             "headings": { "$ref": "#/$defs/lintRule" },
             "single-entry": { "$ref": "#/$defs/lintRule" }
           }
@@ -182,6 +183,7 @@
         "duplicates": { "$ref": "#/$defs/lintPathBasic" },
         "empty": { "$ref": "#/$defs/lintPathBasic" },
         "frontmatter": { "$ref": "#/$defs/lintPathFrontmatter" },
+        "frontmatter-syntax": { "$ref": "#/$defs/lintPathBasic" },
         "headings": { "$ref": "#/$defs/lintPathHeadings" },
         "single-entry": { "$ref": "#/$defs/lintPathBasic" }
       }

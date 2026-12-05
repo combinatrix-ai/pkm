@@ -1078,7 +1078,6 @@ pub fn lint(
             let Ok(content) = crate::note::read_note(path) else {
                 continue;
             };
-            let raw_frontmatter = crate::note::split_frontmatter_raw(&content);
             if !content.starts_with("---") {
                 missing.push(relative.clone());
                 frontmatter_issues.push(json!({
@@ -1086,31 +1085,7 @@ pub fn lint(
                     "detail": "No frontmatter", "severity": "info"
                 }));
             }
-            let metadata = match raw_frontmatter {
-                Some((header, _)) => match serde_yaml::from_str::<serde_yaml::Value>(header) {
-                    Ok(serde_yaml::Value::Mapping(metadata)) => metadata,
-                    Ok(serde_yaml::Value::Null) if header.trim().is_empty() => {
-                        serde_yaml::Mapping::new()
-                    }
-                    Ok(_) => {
-                        frontmatter_errors += 1;
-                        frontmatter_issues.push(json!({
-                            "type": "frontmatter", "file": relative,
-                            "detail": "Frontmatter is not a key-value mapping", "severity": "error"
-                        }));
-                        serde_yaml::Mapping::new()
-                    }
-                    Err(err) => {
-                        frontmatter_errors += 1;
-                        frontmatter_issues.push(json!({
-                            "type": "frontmatter", "file": relative,
-                            "detail": err.to_string(), "severity": "error"
-                        }));
-                        serde_yaml::Mapping::new()
-                    }
-                },
-                None => serde_yaml::Mapping::new(),
-            };
+            let (metadata, _) = crate::note::split_frontmatter(&content);
             let (rule, _) = effective("frontmatter", &relative);
             if let Some(policy) = &rule.frontmatter {
                 frontmatter_errors += add_frontmatter_policy_issues(
@@ -1139,6 +1114,47 @@ pub fn lint(
         if format == "text" {
             println!("ℹ️ Missing frontmatter: {}", missing.len());
             println!("ℹ️ Frontmatter errors: {frontmatter_errors}");
+        }
+    }
+
+    if selected.contains(&"frontmatter-syntax") {
+        let candidates: Vec<(&PathBuf, String)> = notes
+            .iter()
+            .map(|path| (path, relative_path(&config.vault_path, path)))
+            .filter(|(_, relative)| scope("frontmatter-syntax", relative, explicit))
+            .collect();
+        let mut broken: Vec<(String, String)> = candidates
+            .into_par_iter()
+            .filter_map(|(path, relative)| {
+                let content = crate::note::read_note(path).ok()?;
+                let (header, _) = crate::note::split_frontmatter_raw(&content)?;
+                let detail = match serde_yaml::from_str::<serde_yaml::Value>(header) {
+                    Ok(serde_yaml::Value::Mapping(_)) => return None,
+                    Ok(serde_yaml::Value::Null) if header.trim().is_empty() => return None,
+                    Ok(_) => "Frontmatter is not a key-value mapping".to_string(),
+                    Err(err) => err.to_string(),
+                };
+                Some((relative, detail))
+            })
+            .collect();
+        broken.sort();
+        summary.insert("frontmatter_syntax".into(), json!(broken.len()));
+        total += broken.len();
+        if format == "text" {
+            if broken.is_empty() {
+                println!("✅ Frontmatter syntax errors: 0");
+            } else {
+                println!("❌ Frontmatter syntax errors: {}", broken.len());
+                for (file, detail) in &broken {
+                    println!("  {file}: {detail}");
+                }
+            }
+        }
+        for (file, detail) in broken {
+            issues.push(json!({
+                "type": "frontmatter-syntax", "file": file,
+                "detail": detail, "severity": "error"
+            }));
         }
     }
 

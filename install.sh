@@ -2,8 +2,8 @@
 # Install pkm, and register its agent skill.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.1.0/install.sh | sh
-#   sh install.sh --version v0.1.0 --skill claude
+#   curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.2.0/install.sh | sh
+#   sh install.sh --version v0.2.0 --skill claude
 #   sh install.sh --register-skills-from ./target/release/pkm --skill both
 
 set -eu
@@ -24,7 +24,7 @@ Usage: install.sh [options]
 Install the published pkm binary into a user-writable directory.
 
 Options:
-  --version VERSION  Install VERSION (for example v0.1.0); default: latest
+  --version VERSION  Install VERSION (for example v0.2.0); default: latest
   --target TARGET    Select a release target (normally detected automatically)
   --expect-sha256 HEX Require the digest from an authenticated checksum manifest
   --bin-dir DIR      Install into DIR; default: $PKM_BIN_DIR or ~/.local/bin

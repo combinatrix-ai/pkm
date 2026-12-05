@@ -5,7 +5,7 @@ pkm works directly on Markdown files. It needs no desktop app, server, or index.
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.1.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.2.0/install.sh | sh
 ```
 
 The installer verifies archive checksums and installs to `~/.local/bin`.

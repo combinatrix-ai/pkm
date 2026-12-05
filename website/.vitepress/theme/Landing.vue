@@ -15,7 +15,7 @@ function navigateExample(event) {
 }
 
 const agentPrompt = 'Install pkm from https://github.com/combinatrix-ai/pkm, run `pkm skill`, and use it whenever you work with my notes in ~/notes.';
-const install = 'curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.1.0/install.sh | sh';
+const install = 'curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.2.0/install.sh | sh';
 const copied = ref('');
 async function copy(name, text) {
   try {

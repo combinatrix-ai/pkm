@@ -1,6 +1,6 @@
 [package]
 name = "pkm"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.90"
 description = "A headless CLI for markdown knowledge bases, built for AI agents"
@@ -30,7 +30,7 @@ rayon = "1"
 percent-encoding = "2"
 chrono = "0.4"
 anyhow = "1"
-attestation-verify = { version = "0.1.0", optional = true }
+attestation-verify = { version = "0.1.1", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 tempfile = "3"
 unicode-normalization = "0.1.26"

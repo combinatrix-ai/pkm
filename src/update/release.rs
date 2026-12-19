@@ -5,10 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
-use attestation_verify::{
-    Bundle, CheckpointOriginPolicy, GithubPolicy, RefPolicy, RepositoryIdentity, SignerPolicy,
-    SourcePolicy, TrustStore, Verifier, WorkflowPath, WorkflowRevisionPolicy,
-};
+use attestation_verify::{Bundle, GithubPolicy, RepositoryIdentity, Verifier};
 use serde_json::{json, Value};
 
 use super::version_is_newer;
@@ -24,7 +21,6 @@ const PKM_REPOSITORY: &str = "combinatrix-ai/pkm";
 const PKM_SOURCE_OWNER_ID: u64 = 139_831_903;
 const PKM_SOURCE_REPOSITORY_ID: u64 = 1_478_585_114;
 const PKM_RELEASE_WORKFLOW_PATH: &str = ".github/workflows/release.yml";
-const PUBLIC_GOOD_CHECKPOINT_ORIGIN: &str = "rekor.sigstore.dev - 1193050959916656506";
 /// Verify and install `latest` over this release binary.
 pub(super) fn run(
     latest: &str,
@@ -181,14 +177,7 @@ fn verify_release_attestation(tag: &str, target: &str) -> Result<VerifiedRelease
         let bundle_bytes =
             std::fs::read(&bundle_path).context("failed to read the downloaded sigstore bundle")?;
 
-        let trust_store = TrustStore::embedded_public_good()
-            .context("failed to load the embedded attestation trust root")?;
-        let checkpoint_origin_policy = public_good_checkpoint_origin_policy(&trust_store)?;
-        let verifier = Verifier::builder()
-            .trust_store(trust_store)
-            .github_policy(release_attestation_policy(tag)?)
-            .checkpoint_origin_policy(checkpoint_origin_policy)
-            .build()
+        let verifier = Verifier::github_public_good(release_attestation_policy(tag)?)
             .context("failed to build the attestation verifier")?;
         let bundle =
             Bundle::from_json(&bundle_bytes).context("failed to parse the sigstore bundle")?;
@@ -214,53 +203,15 @@ fn verify_release_attestation(tag: &str, target: &str) -> Result<VerifiedRelease
     outcome
 }
 
-/// Binds the exact signed Rekor checkpoint origin used by GitHub Artifact
-/// Attestations to the public-good Rekor v1 ECDSA log key. The origin is not
-/// inferred from the log URL; both the URL and key algorithm are authoritative
-/// selectors for the trusted-root entry.
-fn public_good_checkpoint_origin_policy(
-    trust_store: &TrustStore,
-) -> Result<CheckpointOriginPolicy> {
-    let log = trust_store
-        .tlogs
-        .iter()
-        .find(|log| {
-            log.base_url == "https://rekor.sigstore.dev"
-                && log.public_key.key_details == "PKIX_ECDSA_P256_SHA_256"
-        })
-        .context("embedded trust root has no public-good Rekor v1 ECDSA log")?;
-    CheckpointOriginPolicy::builder()
-        .allow_origin(log, PUBLIC_GOOD_CHECKPOINT_ORIGIN)
-        .context("failed to bind the public-good Rekor checkpoint origin")?
-        .build()
-        .context("failed to build the public-good checkpoint-origin policy")
-}
-
 /// The GitHub identity policy release attestations must satisfy: the
 /// artifact must come from tag `tag` on `combinatrix-ai/pkm` (pinned by
 /// numeric owner/repository id), signed by that same repository's release
 /// workflow at that tag.
 fn release_attestation_policy(tag: &str) -> Result<GithubPolicy> {
-    let repository =
-        RepositoryIdentity::parse(PKM_REPOSITORY).context("invalid pkm repository identity")?;
-    let source_repository = repository
-        .clone()
+    let repository = RepositoryIdentity::parse(PKM_REPOSITORY)?
         .with_owner_id(PKM_SOURCE_OWNER_ID)
         .with_repository_id(PKM_SOURCE_REPOSITORY_ID);
-    let tag_ref = format!("refs/tags/{tag}");
-    GithubPolicy::builder()
-        .source(SourcePolicy {
-            repository: source_repository,
-            git_ref: RefPolicy::Exact(tag_ref.clone()),
-            commit: None,
-        })
-        .signer(SignerPolicy {
-            repository,
-            path: WorkflowPath::new(PKM_RELEASE_WORKFLOW_PATH)
-                .context("invalid release workflow path")?,
-            revision: WorkflowRevisionPolicy::Ref(tag_ref),
-        })
-        .build()
+    GithubPolicy::tag_release(repository, PKM_RELEASE_WORKFLOW_PATH, tag)
         .context("failed to build the attestation policy")
 }
 
@@ -348,12 +299,12 @@ mod tests {
     use std::path::Path;
     use std::process::Command;
 
-    use attestation_verify::{RefPolicy, TrustStore, Verifier, WorkflowRevisionPolicy};
+    use attestation_verify::{RefPolicy, Verifier, WorkflowRevisionPolicy};
     use tempfile::tempdir;
 
     use super::{
-        installer_args, manifest_digest_for, public_good_checkpoint_origin_policy,
-        release_attestation_policy, write_embedded_installer, INSTALLER_SCRIPT,
+        installer_args, manifest_digest_for, release_attestation_policy, write_embedded_installer,
+        INSTALLER_SCRIPT,
     };
 
     #[test]
@@ -515,15 +466,9 @@ mod tests {
     }
 
     #[test]
-    fn public_good_checkpoint_origin_policy_is_accepted_by_verifier(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let trust_store = TrustStore::embedded_public_good()?;
-        let checkpoint_origin_policy = public_good_checkpoint_origin_policy(&trust_store)?;
-        Verifier::builder()
-            .trust_store(trust_store)
-            .github_policy(release_attestation_policy("v1.2.3")?)
-            .checkpoint_origin_policy(checkpoint_origin_policy)
-            .build()?;
+    fn release_verifier_requires_a_short_tag() -> Result<(), Box<dyn std::error::Error>> {
+        Verifier::github_public_good(release_attestation_policy("v1.2.3")?)?;
+        assert!(release_attestation_policy("refs/tags/v1.2.3").is_err());
         Ok(())
     }
 }

@@ -7,7 +7,7 @@ virtualenv, no dependency resolution. That is the point: pkm is for
 machines where you would rather not stand up a runtime.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.2.1/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/combinatrix-ai/pkm/v0.2.2/install.sh | sh
 ```
 
 That puts the binary in `~/.local/bin`, verifies it against the release's
@@ -18,13 +18,13 @@ Codex it finds. `--bin-dir`, `--version` and `--skill none` change all three;
 Or take the archive yourself, from
 [Releases](https://github.com/combinatrix-ai/pkm/releases):
 
-Choose the archive matching your OS and CPU. v0.2.1 supports macOS arm64 /
+Choose the archive matching your OS and CPU. v0.2.2 supports macOS arm64 /
 x86_64 and Linux arm64 / x86_64 (musl). Windows is not a release target.
 
 Verify its GitHub Actions provenance before extracting it:
 
 ```bash
-gh attestation verify pkm-v0.2.1-aarch64-apple-darwin.tar.gz --repo combinatrix-ai/pkm
+gh attestation verify pkm-v0.2.2-aarch64-apple-darwin.tar.gz --repo combinatrix-ai/pkm
 ```
 
 For promoted releases, the archive attestation identifies the candidate tag
@@ -65,6 +65,25 @@ place. Release builds enable the `self-update` Cargo feature.
 For the first installation, the public installer verifies archive checksums;
 use `gh attestation verify` above for independent provenance verification.
 The installed binary's updater performs provenance verification itself.
+
+## Updating from v0.2.1 or earlier
+
+Older release binaries pin a previous Rekor tree and can reject valid
+manifests after a tree change. For a one-time upgrade to v0.2.2, verify
+the candidate archive before extracting it. For example, on Apple Silicon:
+
+```sh
+archive=pkm-v0.2.2-aarch64-apple-darwin.tar.gz
+gh release download v0.2.2 -R combinatrix-ai/pkm -p "$archive" &&
+  gh attestation verify "$archive" -R combinatrix-ai/pkm \
+    --source-ref refs/tags/rc.v0.2.2 \
+    --cert-identity https://github.com/combinatrix-ai/pkm/.github/workflows/release.yml@refs/tags/rc.v0.2.2
+```
+
+Use the archive for your platform. Only after verification succeeds, extract
+the binary and replace your existing copy. Resume `pkm self-update` after that.
+The new updater accepts Rekor v1 tree changes under the same trusted key and
+hostname.
 
 <details>
 <summary>From source</summary>
